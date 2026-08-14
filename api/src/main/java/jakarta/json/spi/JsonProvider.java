@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2011, 2022 Oracle and/or its affiliates. All rights reserved.
+ * Copyright (c) 2026 Contributors to the Eclipse Foundation.
  *
  * This program and the accompanying materials are made available under the
  * terms of the Eclipse Public License v. 2.0, which is available at
@@ -86,36 +87,61 @@ public abstract class JsonProvider {
     }
 
     /**
-     * Creates a JSON provider object.
+     * Returns a JSON provider. Unless the {@value #JSONP_PROVIDER_FACTORY} system property is set,
+     * subsequent calls with the same thread context class loader may return the same cached instance,
+     * but callers must not rely on instance identity.
      *
-     * Implementation discovery consists of following steps:
+     * <p>Implementation discovery consists of the following steps:
      * <ol>
      * <li>If the system property {@value #JSONP_PROVIDER_FACTORY} exists,
      *    then its value is assumed to be the provider factory class.
-     *    This phase of the look up enables per-JVM override of the JsonProvider implementation.</li>
-     * <li>The provider is loaded using the {@link ServiceLoader#load(Class)} method.</li>
-     * <li>If all the steps above fail, then the rest of the look up is unspecified. That said,
-     *    the recommended behavior is to simply look for some hard-coded platform default Jakarta
-     *    JSON Processing implementation. This phase of the look up is so that a platform can have
+     *    This phase of the look up enables per-JVM override of the JsonProvider implementation.
+     *    The system property path is <em>not</em> cached; the property is re-read on every call
+     *    so that dynamic changes at runtime are always reflected.</li>
+     * <li>The provider is loaded using the
+     *    {@link ServiceLoader#load(Class, ClassLoader)} method with the thread
+     *    context classloader captured at the start of this call.</li>
+     * <li>If all the steps above fail, then the rest of the look up is unspecified. The recommended
+     *    behavior is to look for a hard-coded platform default Jakarta JSON Processing
+     *    implementation. This phase of the look up allows a platform to have
      *    its own Jakarta JSON Processing implementation as the last resort.</li>
      * </ol>
-     * Users are recommended to cache the result of this method.
      *
      * @see ServiceLoader
      * @return a JSON provider
      */
     public static JsonProvider provider() {
+        ClassLoader cl = Thread.currentThread().getContextClassLoader();
+        if (cl == null) {
+            cl = JsonProvider.class.getClassLoader();
+        }
+
+        // 1. System property: dynamic per-JVM override. Re-read on every call to reflect dynamic
+        //    runtime changes; freshly instantiated to bypass caching.
         LOG.log(Level.FINE, "Checking system property {0}", JSONP_PROVIDER_FACTORY);
-        final String factoryClassName = System.getProperty(JSONP_PROVIDER_FACTORY);
+        String factoryClassName = System.getProperty(JSONP_PROVIDER_FACTORY);
         if (factoryClassName != null) {
-            JsonProvider provider = newInstance(factoryClassName);
+            JsonProvider provider = JsonProviderCache.newInstance(factoryClassName, cl);
             LOG.log(Level.FINE, "System property used; returning object [{0}]",
                     provider.getClass().getName());
             return provider;
         }
 
+        // 2. Cache lookup: TCCL -> provider class -> instance.
+        JsonProvider cached = JsonProviderCache.get(cl);
+        if (cached != null) {
+            return cached;
+        }
+
+        // 3. Miss: discover outside the lock. Concurrent first callers may each discover once; harmless.
+        LOG.log(Level.FINE, "Cache miss for classloader [{0}]; starting discovery", cl);
+        JsonProvider discovered = discover(cl);
+        return JsonProviderCache.put(cl, discovered);
+    }
+
+    private static JsonProvider discover(ClassLoader cl) {
         LOG.log(Level.FINE, "Checking ServiceLoader");
-        ServiceLoader<JsonProvider> loader = ServiceLoader.load(JsonProvider.class);
+        ServiceLoader<JsonProvider> loader = ServiceLoader.load(JsonProvider.class, cl);
         Iterator<JsonProvider> it = loader.iterator();
         if (it.hasNext()) {
             JsonProvider provider = it.next();
@@ -135,30 +161,10 @@ public abstract class JsonProvider {
             }
         }
 
-        // else no provider found
+        // else no provider found — load the platform default via the spec bundle's own classloader
         LOG.fine("Trying to create the platform default provider");
-        return newInstance(DEFAULT_PROVIDER);
-    }
-
-    /**
-     * Creates a new instance from the specified class
-     * @param className name of the class to instantiate
-     * @return the JsonProvider instance
-     * @throws JsonException for issues during creation of an instance of the JsonProvider
-     */
-    private static JsonProvider newInstance(String className) {
-        try {
-            @SuppressWarnings({"unchecked"})
-            Class<JsonProvider> clazz = (Class<JsonProvider>) Class.forName(className);
-            return clazz.getConstructor().newInstance();
-        } catch (ClassNotFoundException x) {
-            throw new JsonException(
-                    "Provider " + className + " not found", x);
-        } catch (Exception x) {
-            throw new JsonException(
-                    "Provider " + className + " could not be instantiated: " + x,
-                    x);
-        }
+        ClassLoader specCL = JsonProvider.class.getClassLoader();
+        return JsonProviderCache.newInstance(DEFAULT_PROVIDER, specCL != null ? specCL : cl);
     }
 
     /**
