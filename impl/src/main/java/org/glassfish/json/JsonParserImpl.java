@@ -54,27 +54,39 @@ import org.glassfish.json.api.BufferPool;
  */
 public class JsonParserImpl implements JsonParser {
 
+    /**
+     * Configuration property to limit maximum level of nesting when parsing a JSON string.
+     * Default value is {@code 1000}.
+     */
+    public static final String MAX_DEPTH = "org.eclipse.parsson.maxDepth";
+
+    /** Default maximum level of nesting. */
+    private static final int DEFAULT_MAX_DEPTH = 1000;
+
     private final BufferPool bufferPool;
     private Context currentContext = new NoneContext();
     private Event currentEvent;
 
-    private final Stack stack = new Stack();
+    private final Stack stack;
     private final JsonTokenizer tokenizer;
 
     public JsonParserImpl(Reader reader, BufferPool bufferPool) {
         this.bufferPool = bufferPool;
         tokenizer = new JsonTokenizer(reader, bufferPool);
+        stack = new Stack(depthLimit());
     }
 
     public JsonParserImpl(InputStream in, BufferPool bufferPool) {
         this.bufferPool = bufferPool;
         UnicodeDetectingInputStream uin = new UnicodeDetectingInputStream(in);
         tokenizer = new JsonTokenizer(new InputStreamReader(uin, uin.getCharset()), bufferPool);
+        stack = new Stack(depthLimit());
     }
 
     public JsonParserImpl(InputStream in, Charset encoding, BufferPool bufferPool) {
         this.bufferPool = bufferPool;
         tokenizer = new JsonTokenizer(new InputStreamReader(in, encoding), bufferPool);
+        stack = new Stack(depthLimit());
     }
 
     @Override
@@ -364,9 +376,18 @@ public class JsonParserImpl implements JsonParser {
     // Using the optimized stack impl as we don't require other things
     // like iterator etc.
     private static final class Stack {
+        private int size = 0;
+        private final int limit;
         private Context head;
 
+        private Stack(int limit) {
+            this.limit = limit;
+        }
+
         private void push(Context context) {
+            if (++size >= limit) {
+                throw new JsonException("Input is too deeply nested " + size);
+            }
             context.next = head;
             head = context;
         }
@@ -375,6 +396,7 @@ public class JsonParserImpl implements JsonParser {
             if (head == null) {
                 throw new NoSuchElementException();
             }
+            size--;
             Context temp = head;
             head = head.next;
             return temp;
@@ -564,6 +586,10 @@ public class JsonParserImpl implements JsonParser {
                 }
             } while (!(token == JsonToken.SQUARECLOSE && depth == 0));
         }
+    }
+
+    private static int depthLimit() {
+        return Integer.getInteger(MAX_DEPTH, DEFAULT_MAX_DEPTH);
     }
 
 }
