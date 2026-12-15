@@ -61,6 +61,11 @@ import jakarta.json.stream.JsonParserFactory;
  * <p>All the methods in this class are safe for use by multiple concurrent
  * threads.
  *
+ * <p>Implementations of {@code JsonProvider} should not hold strong references to 
+ * caller-specific or application-scoped state (such as thread context class loaders), 
+ * as doing so can prevent class loader garbage collection when applications are 
+ * undeployed in modular or multi-tenant runtimes.
+ * 
  * @see ServiceLoader
  */
 public abstract class JsonProvider {
