@@ -97,7 +97,6 @@ final class JsonProviderCache {
         } catch (Exception x) {
             throw new JsonException("Provider " + className + " could not be instantiated: " + x, x);
         }
-        }
     }
 
     /**
