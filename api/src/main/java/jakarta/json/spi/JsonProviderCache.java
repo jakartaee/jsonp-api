@@ -20,8 +20,6 @@ import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.Map;
 import java.util.WeakHashMap;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import jakarta.json.JsonException;
 
@@ -40,8 +38,6 @@ import jakarta.json.JsonException;
  * @since 2.2
  */
 final class JsonProviderCache {
-
-    private static final Logger LOG = Logger.getLogger(JsonProviderCache.class.getName());
 
     private static final Map<ClassLoader, WeakReference<JsonProvider>> CACHE = new WeakHashMap<>();
 
@@ -95,8 +91,12 @@ final class JsonProviderCache {
         Class<? extends JsonProvider> type = resolve(className, cl);
         try {
             return type.getConstructor().newInstance();
+        } catch (InvocationTargetException ite) {
+            Throwable cause = ite.getCause() != null ? ite.getCause() : ite;
+            throw new JsonException("Provider " + className + " could not be instantiated: " + cause.getMessage(), ite);
         } catch (Exception x) {
             throw new JsonException("Provider " + className + " could not be instantiated: " + x, x);
+        }
         }
     }
 
