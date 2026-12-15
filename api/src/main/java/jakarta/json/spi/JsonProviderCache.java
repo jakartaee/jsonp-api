@@ -27,7 +27,7 @@ import jakarta.json.JsonException;
 
 /**
  * Provider cache used by {@link JsonProvider#provider()}.
-
+ *
  * <p>{@code CACHE} maps each thread context class loader (TCCL) to a weak reference to the
  * canonical {@link JsonProvider} instance for that loader. Weak values prevent {@code CACHE}
  * from being the sole reason an instance stays alive.
@@ -36,7 +36,8 @@ import jakarta.json.JsonException;
  * {@code WeakHashMap<ClassLoader, JsonProvider>}. The map is stored inside the provider's own
  * {@code Class} via {@code Class.classValueMap}, so it is owned by the provider's defining loader,
  * not by a static field. This prevents the JsonProvider from being gc'd while the TCCL still exists.
-
+ *
+ * @since 2.2
  */
 final class JsonProviderCache {
 
